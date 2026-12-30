@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "Our Days",
+    "slug": "our-days",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": false, "bundleIdentifier": "com.ourdays.app" },
+    "android": { "package": "com.ourdays.app" },
+    "web": { "bundler": "metro", "output": "single", "name": "Our Days", "shortName": "Our Days", "themeColor": "#E85D75", "backgroundColor": "#FFF7F8" },
+    "plugins": [
+      ["expo-image-picker", { "photosPermission": "Allow Our Days to attach photos to your special days." }],
+      "expo-notifications"
+    ]
+  }
+}
