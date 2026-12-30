@@ -17,13 +17,16 @@ It runs as a website you can add to your home screen on iPhone and Android, and 
 | 🗓️ **Calendar** | Month view and a whole-year view. Tap the month title to jump to any date, or **Today** to come back. |
 | ⏳ **Countdown** | A big countdown to your next special day, plus "days together". |
 | 🔁 **Yearly repeat** | Anniversaries and birthdays come back every year and show how many years it has been. |
+| 🖼️ **Photo cards** | A collage card of the month's photos and of the whole year's photos, in the Calendar tab. |
+| ✨ **Recap images** | **Make a recap image** on the month and year photo cards creates a Story-size picture (1080×1920) to save or share: a polaroid scrapbook for a month, a heart mosaic for a year. It uses your own colour, names and "days together", and shows who added each day. Web version only for now. |
+| 👤 **Who added it** | Each day and list item shows who added it, using the name set in that person's Settings. |
 | 📷 **Multiple photos** | Several photos per day, kept at original quality. Tap a photo to see the original. |
 | 💌 **Notes** | A little memory or love note on each day. |
 | 💭 **On this day** | Memories from today's date in past years, shown on Home. |
 | 📝 **Our list** | A shared bucket list and to-do list, with a "Pick one for us" button. |
 | 🔔 **Reminders** | Notifications before and on the day (phone app only, not in the browser). |
 | 🔒 **Privacy lock** | A 4-digit PIN, plus Face ID or fingerprint in the phone app. |
-| ⚙️ **Switch features on and off** | Every feature above can be turned on or off in Settings. Turning one off only hides it, and your data is kept. Names, colour and feature switches are shared, so both phones look the same. |
+| ⚙️ **Switch features on and off** | Every feature above can be turned on or off in Settings. Turning one off only hides it, and your data is kept. Settings are saved on each device, so you can each set the app up your own way. |
 | 😀 **Any emoji** | Pick any emoji for a day: copy one and tap Paste, or type it. |
 | 🔄 **Sync** | Both phones read and write the same private GitHub repo. |
 
@@ -85,7 +88,7 @@ How conflicts are handled:
 - Reminders don't work in the browser version, because websites can't schedule local notifications. Use the Expo phone app for those.
 - Face ID and fingerprint unlock work only in the phone app, not the website.
 - Photos are limited to 10 per pick, and the first sync of many large photos can be slow.
-- The sync token and the lock stay on each device. Everything else in Settings is shared.
+- Settings (names, colour, feature switches, together date, sync token, lock) are saved per device and never synced.
 
 ---
 
@@ -114,6 +117,9 @@ src/
   photoStore.web.ts      photo storage in the browser (IndexedDB)
   photos.ts              photo picking, previews, older-format migration
   sync.ts                GitHub sync, merging and original-photo download
+  recap/build.ts         gathers a month's or year's photos, stats, names and colour for a recap
+  recap/renderRecap.web.ts   draws the recap card on a canvas and shares/downloads it
+  recap/renderRecap.ts   phone-app stand-in (recaps are web-only for now)
   notifications.ts       reminder scheduling (phone app)
   lock.ts                PIN hashing and Face ID helpers
   emoji.ts               finds the emoji in pasted text
@@ -125,6 +131,8 @@ src/
     IdeasScreen.tsx      bucket list and date nights
     LockScreen.tsx       the lock screen
     PinPad.tsx           PIN keypad and PIN setup
+    PhotoCard.tsx        month / year photo collage with the recap button
+    RecapModal.tsx       recap preview with Share and Download
 scripts/
   make_icons.py          generates the app icons
   postbuild.js           adds the home-screen icon and manifest to the website

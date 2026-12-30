@@ -17,6 +17,9 @@ export type SpecialDay = {
   remindDaysBefore: number;
   updatedAt: number; // ms epoch, used to merge edits from two phones
   deleted?: boolean; // tombstone so deletions sync too
+  createdBy?: string; // name of the person who added it
+  createdAt?: number;
+  updatedBy?: string; // name of the person who last edited it
 };
 
 export type Idea = {
@@ -26,6 +29,7 @@ export type Idea = {
   done: boolean;
   updatedAt: number;
   deleted?: boolean;
+  by?: string; // who added it
 };
 
 export type Features = {
@@ -42,7 +46,6 @@ export type Settings = {
   yourName: string;
   partnerName: string;
   togetherSince: string; // YYYY-MM-DD or ''
-  sharedUpdatedAt: number;
   accent: string;
   features: Features;
   github: { repo: string; token: string }; // stays on this device, never synced
@@ -53,7 +56,6 @@ export const DEFAULT_SETTINGS: Settings = {
   yourName: '',
   partnerName: '',
   togetherSince: '',
-  sharedUpdatedAt: 0,
   github: { repo: '', token: '' },
   lock: { enabled: false, salt: '', hash: '', biometrics: false },
   accent: '#E85D75',

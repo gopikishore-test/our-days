@@ -1,6 +1,6 @@
 import { getPhoto, putPhoto } from './photoStore';
 import { normalizeEvent } from './photos';
-import { Features, Idea, Photo, Settings, SpecialDay } from './types';
+import { Idea, Photo, Settings, SpecialDay } from './types';
 
 const MIME_EXT: Record<string, string> = { 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/gif': 'gif' };
 const EXT_MIME: Record<string, string> = { png: 'image/png', webp: 'image/webp', heic: 'image/heic', gif: 'image/gif' };
@@ -13,12 +13,8 @@ const bytesToB64 = (buf: ArrayBuffer) => {
   return btoa(bin);
 };
 
-type Shared = {
-  yourName: string; partnerName: string; togetherSince: string;
-  accent: string; features: Features; // appearance + feature switches are the same on every device
-  sharedUpdatedAt: number;
-};
-type Remote = { version: 1; events: SpecialDay[]; ideas?: Idea[]; shared: Shared };
+// `shared` is no longer used (settings are per device); it is kept as an empty object so older app versions don't break.
+type Remote = { version: 1; events: SpecialDay[]; ideas?: Idea[]; shared?: unknown };
 
 const toB64 = (s: string) =>
   btoa(encodeURIComponent(s).replace(/%([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))));
@@ -99,15 +95,7 @@ export async function syncWithGitHub(
   localEvents: SpecialDay[],
   localIdeas: Idea[],
   settings: Settings,
-): Promise<{ events: SpecialDay[]; ideas: Idea[]; shared: Shared }> {
-  const localShared: Shared = {
-    yourName: settings.yourName,
-    partnerName: settings.partnerName,
-    togetherSince: settings.togetherSince,
-    accent: settings.accent,
-    features: settings.features,
-    sharedUpdatedAt: settings.sharedUpdatedAt,
-  };
+): Promise<{ events: SpecialDay[]; ideas: Idea[] }> {
 
   for (let attempt = 0; attempt < 3; attempt++) {
     const file = await getFile(settings, 'data.json');
@@ -116,11 +104,6 @@ export async function syncWithGitHub(
 
     const events = mergeEvents(localEvents, remoteEvents).map((e) => ({ ...e, photos: e.photos.map((p) => ({ ...p })) }));
     const ideas = mergeById(localIdeas, remote?.ideas ?? []);
-    // older data files have no accent/features: fill the gaps from this device
-    const rs: Shared | null = remote?.shared
-      ? { ...localShared, ...remote.shared, features: { ...localShared.features, ...(remote.shared.features ?? {}) } }
-      : null;
-    const shared = rs && rs.sharedUpdatedAt > localShared.sharedUpdatedAt ? rs : localShared;
 
     for (const e of events) {
       if (e.deleted) continue;
@@ -153,18 +136,17 @@ export async function syncWithGitHub(
       }
     }
 
-    const body: Remote = { version: 1, events: byId(events.map(stripPhotos)), ideas: byId(ideas), shared };
+    const body: Remote = { version: 1, events: byId(events.map(stripPhotos)), ideas: byId(ideas), shared: remote?.shared ?? {} };
     const same = remote &&
       stable(byId(remoteEvents.map(stripPhotos))) === stable(body.events) &&
-      stable(byId(remote.ideas ?? [])) === stable(body.ideas) &&
-      stable(remote.shared) === stable(body.shared);
-    if (same) return { events, ideas, shared };
+      stable(byId(remote.ideas ?? [])) === stable(body.ideas);
+    if (same) return { events, ideas };
 
     const put = await gh(settings, 'data.json', {
       method: 'PUT',
       body: JSON.stringify({ message: 'sync', content: toB64(JSON.stringify(body, null, 1)), ...(file ? { sha: file.sha } : {}) }),
     });
-    if (put.ok) return { events, ideas, shared };
+    if (put.ok) return { events, ideas };
     if (put.status === 404) throw new Error('Repo not found, or the token has no access to it');
     if (put.status !== 409 && put.status !== 422) throw new Error(`GitHub error ${put.status}`);
     // else: the other phone saved first, so pull again and retry

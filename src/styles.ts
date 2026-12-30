@@ -63,4 +63,6 @@ export const styles = StyleSheet.create({
   miniDay: { width: 13, height: 13, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
   miniDayText: { fontSize: 7, color: '#555' },
   emojiPanel: { marginTop: 10, backgroundColor: '#fff', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#F1DDE1' },
+  by: { fontSize: 11, color: '#A8A0A2', marginTop: 2 },
+  photoCard: { backgroundColor: '#fff', borderRadius: 20, padding: 12, marginTop: 14, shadowColor: '#9B5DE5', shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
 });

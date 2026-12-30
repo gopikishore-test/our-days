@@ -18,6 +18,9 @@ import { biometricsAvailable, hashPin, lockGuard, newSalt } from './src/lock';
 import { styles } from './src/styles';
 import * as Clipboard from 'expo-clipboard';
 import { firstEmoji } from './src/emoji';
+import PhotoCard, { photosForPeriod } from './src/components/PhotoCard';
+import RecapModal from './src/components/RecapModal';
+import { RecapInput, buildRecap } from './src/recap/build';
 import DateField from './src/components/DateField';
 import IdeasScreen from './src/components/IdeasScreen';
 import LockScreen from './src/components/LockScreen';
@@ -67,9 +70,6 @@ export default function App() {
       const res = await syncWithGitHub(ev, id, { ...st, github: { repo: st.github.repo.trim(), token: st.github.token.trim() } });
       setEvents((cur) => mergeEvents(cur, res.events));
       setIdeas((cur) => mergeById(cur, res.ideas));
-      if (res.shared.sharedUpdatedAt > latest.current.settings.sharedUpdatedAt) {
-        setSettings((s) => ({ ...s, ...res.shared }));
-      }
       setSyncStatus(`Synced ${new Date().toLocaleTimeString()}`);
     } catch (e: any) {
       setSyncStatus(`Sync failed: ${e?.message ?? e}`);
@@ -121,7 +121,8 @@ export default function App() {
   const accent = settings.accent;
 
   const upsert = useCallback((ev: SpecialDay) => {
-    const stamped = { ...ev, updatedAt: Date.now() };
+    const me = latest.current.settings.yourName.trim();
+    const stamped = { ...ev, updatedAt: Date.now(), ...(me ? { updatedBy: me } : {}) };
     setEvents((cur) => (cur.some((x) => x.id === ev.id) ? cur.map((x) => (x.id === ev.id ? stamped : x)) : [...cur, stamped]));
     setEditing(null);
     syncSoon();
@@ -146,6 +147,8 @@ export default function App() {
     remindDaysBefore: 1,
     photos: [],
     updatedAt: Date.now(),
+    createdAt: Date.now(),
+    ...(settings.yourName.trim() ? { createdBy: settings.yourName.trim() } : {}),
   });
 
   const activeTab = tab === 'ideas' && !settings.features.ideas ? 'home' : tab;
@@ -170,7 +173,6 @@ export default function App() {
           <SettingsScreen
             settings={settings}
             onChange={setSettings}
-            onSharedChange={(s) => { setSettings({ ...s, sharedUpdatedAt: Date.now() }); syncSoon(); }}
             status={syncStatus}
             onSync={syncNow}
           />
@@ -330,6 +332,7 @@ function EventRow({ ev, next, settings, onPress }: { ev: SpecialDay; next: Date;
           {settings.features.photosNotes && ev.photos.length > 1 ? ` · 📷 ${ev.photos.length}` : ''}
         </Text>
         {settings.features.photosNotes && !!ev.note && <Text numberOfLines={1} style={styles.note}>“{ev.note}”</Text>}
+        {!!ev.createdBy && <Text style={styles.by}>Added by {ev.createdBy}</Text>}
       </View>
       <Text style={{ color: settings.accent, fontWeight: '700' }}>{n === 0 ? 'Today' : n > 0 ? `${n}d` : ''}</Text>
     </Pressable>
@@ -347,6 +350,7 @@ function CalendarScreen({ events, settings, onOpen, onAdd }: {
   const [mode, setMode] = useState<'month' | 'year'>('month');
   const [cursor, setCursor] = useState({ y: today.getFullYear(), m: today.getMonth() });
   const [selected, setSelected] = useState(toKey(today));
+  const [recap, setRecap] = useState<RecapInput | null>(null);
 
   const shift = (d: number) =>
     setCursor((c) => {
@@ -436,6 +440,15 @@ function CalendarScreen({ events, settings, onOpen, onAdd }: {
           {selEvents.map((ev) => (
             <EventRow key={ev.id} ev={ev} next={selDay} settings={settings} onPress={() => onOpen(ev)} />
           ))}
+          {settings.features.photosNotes && (
+            <PhotoCard
+              title={`${MONTHS[cursor.m]} in photos`}
+              items={photosForPeriod(events, `${cursor.y}-${String(cursor.m + 1).padStart(2, '0')}`)}
+              accent={accent}
+              onOpen={onOpen}
+              onRecap={() => setRecap(buildRecap('month', events, settings, cursor.y, cursor.m))}
+            />
+          )}
         </>
       ) : (
         <>
@@ -470,6 +483,16 @@ function CalendarScreen({ events, settings, onOpen, onAdd }: {
             })}
           </View>
 
+          {settings.features.photosNotes && (
+            <PhotoCard
+              title={`Our ${cursor.y} in photos`}
+              items={photosForPeriod(events, `${cursor.y}-`)}
+              accent={accent}
+              onOpen={onOpen}
+              onRecap={() => setRecap(buildRecap('year', events, settings, cursor.y, 0))}
+            />
+          )}
+
           <View style={styles.rowBetween}>
             <Text style={styles.section}>Special days in {cursor.y}</Text>
             <Text style={styles.muted}>{yearItems.length}</Text>
@@ -480,6 +503,7 @@ function CalendarScreen({ events, settings, onOpen, onAdd }: {
           ))}
         </>
       )}
+      <RecapModal input={recap} accent={accent} onClose={() => setRecap(null)} />
     </ScrollView>
   );
 }
@@ -578,6 +602,9 @@ function EditorModal({ ev, isNew, settings, onSave, onDelete, onClose }: {
             value={d.title}
             onChangeText={(t) => setD({ ...d, title: t })}
           />
+          {isNew && !settings.yourName.trim() && (
+            <Text style={[styles.muted, { marginTop: 6 }]}>Tip: add your name in Settings so your days show who added them.</Text>
+          )}
 
           <Text style={styles.label}>Icon</Text>
           <View style={styles.emojiWrap}>
@@ -675,6 +702,13 @@ function EditorModal({ ev, isNew, settings, onSave, onDelete, onClose }: {
             </>
           )}
 
+          {!isNew && !!(d.createdBy || d.updatedBy) && (
+            <Text style={[styles.muted, { marginTop: 24, textAlign: 'center' }]}>
+              {d.createdBy ? `Added by ${d.createdBy}${d.createdAt ? ` on ${formatLong(new Date(d.createdAt))}` : ''}` : ''}
+              {d.updatedBy && d.updatedBy !== d.createdBy ? `${d.createdBy ? ' · ' : ''}Last edited by ${d.updatedBy}` : ''}
+            </Text>
+          )}
+
           {!isNew && (
             <Pressable onPress={confirmDelete} style={{ marginTop: 32, alignItems: 'center' }}>
               <Text style={{ color: '#D92D20', fontWeight: '600' }}>Delete this day</Text>
@@ -736,8 +770,8 @@ function ToggleRow({ label, value, onChange, accent, sub }: { label: string; val
 
 /* -------------------------------- SETTINGS -------------------------------- */
 
-function SettingsScreen({ settings, onChange, onSharedChange, status, onSync }: {
-  settings: Settings; onChange: (s: Settings) => void; onSharedChange: (s: Settings) => void; status: string; onSync: () => void;
+function SettingsScreen({ settings, onChange, status, onSync }: {
+  settings: Settings; onChange: (s: Settings) => void; status: string; onSync: () => void;
 }) {
   const [pinSetup, setPinSetup] = useState(false);
   const [bioOk, setBioOk] = useState(false);
@@ -754,21 +788,22 @@ function SettingsScreen({ settings, onChange, onSharedChange, status, onSync }: 
     <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>Make it yours</Text>
       <Text style={styles.muted}>
-        Names, colour, features and your together date are the same on both phones. The sync token and the lock stay on this device.
+        Everything on this screen is saved on this device only, so you and your love can each set the app up your own way.
       </Text>
 
       <Text style={styles.label}>Names</Text>
-      <TextInput style={styles.input} placeholder="Your name" value={settings.yourName} onChangeText={(t) => onSharedChange({ ...settings, yourName: t })} />
-      <TextInput style={[styles.input, { marginTop: 8 }]} placeholder="Their name" value={settings.partnerName} onChangeText={(t) => onSharedChange({ ...settings, partnerName: t })} />
+      <Text style={[styles.muted, { marginBottom: 8 }]}>Your name is shown as who added each day and list item.</Text>
+      <TextInput style={styles.input} placeholder="Your name" value={settings.yourName} onChangeText={(t) => onChange({ ...settings, yourName: t })} />
+      <TextInput style={[styles.input, { marginTop: 8 }]} placeholder="Their name" value={settings.partnerName} onChangeText={(t) => onChange({ ...settings, partnerName: t })} />
 
       <Text style={styles.label}>Together since</Text>
       <DateField
         value={settings.togetherSince || toKey(startOfToday())}
         accent={settings.accent}
-        onChange={(k) => onSharedChange({ ...settings, togetherSince: k })}
+        onChange={(k) => onChange({ ...settings, togetherSince: k })}
       />
       {settings.togetherSince ? (
-        <Pressable onPress={() => onSharedChange({ ...settings, togetherSince: '' })}>
+        <Pressable onPress={() => onChange({ ...settings, togetherSince: '' })}>
           <Text style={[styles.muted, { marginTop: 8 }]}>Clear</Text>
         </Pressable>
       ) : (
@@ -778,7 +813,7 @@ function SettingsScreen({ settings, onChange, onSharedChange, status, onSync }: 
       <Text style={styles.label}>Colour</Text>
       <View style={styles.emojiWrap}>
         {ACCENTS.map((c) => (
-          <Pressable key={c} onPress={() => onSharedChange({ ...settings, accent: c })}
+          <Pressable key={c} onPress={() => onChange({ ...settings, accent: c })}
             style={[styles.swatch, { backgroundColor: c }, settings.accent === c && { borderWidth: 3, borderColor: '#2B2B2B' }]} />
         ))}
       </View>
@@ -791,7 +826,7 @@ function SettingsScreen({ settings, onChange, onSharedChange, status, onSync }: 
           sub={FEATURE_LABELS[k][1]}
           value={settings.features[k]}
           accent={settings.accent}
-          onChange={(v) => onSharedChange({ ...settings, features: { ...settings.features, [k]: v } })}
+          onChange={(v) => onChange({ ...settings, features: { ...settings.features, [k]: v } })}
         />
       ))}
 

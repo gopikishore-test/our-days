@@ -27,7 +27,8 @@ export default function IdeasScreen({ ideas, settings, onChange }: Props) {
   const add = () => {
     const t = text.trim();
     if (!t) return;
-    onChange([...ideas, { id: newId(), text: t, kind, done: false, updatedAt: Date.now() }]);
+    const by = settings.yourName.trim();
+    onChange([...ideas, { id: newId(), text: t, kind, done: false, updatedAt: Date.now(), ...(by ? { by } : {}) }]);
     setText('');
   };
 
@@ -88,7 +89,10 @@ export default function IdeasScreen({ ideas, settings, onChange }: Props) {
               {i.done && <Text style={{ color: '#fff', fontWeight: '800' }}>✓</Text>}
             </View>
           </Pressable>
-          <Text style={[styles.cardTitle, { flex: 1 }, i.done && { textDecorationLine: 'line-through', color: '#B5B5B5' }]}>{i.text}</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.cardTitle, i.done && { textDecorationLine: 'line-through', color: '#B5B5B5' }]}>{i.text}</Text>
+            {!!i.by && <Text style={styles.by}>Added by {i.by}</Text>}
+          </View>
           <Pressable onPress={() => patch(i.id, { deleted: true })} hitSlop={8}>
             <Text style={{ color: '#B5B5B5', fontSize: 18 }}>✕</Text>
           </Pressable>
