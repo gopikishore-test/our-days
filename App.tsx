@@ -5,17 +5,21 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as ImagePicker from 'expo-image-picker';
-import * as ImageManipulator from 'expo-image-manipulator';
-import { DEFAULT_SETTINGS, Features, Settings, SpecialDay } from './src/types';
-import { loadEvents, loadSettings, saveEvents, saveSettings } from './src/storage';
+import { DEFAULT_SETTINGS, Features, Idea, Photo, Settings, SpecialDay } from './src/types';
+import { loadEvents, loadIdeas, loadSettings, saveEvents, saveIdeas, saveSettings } from './src/storage';
 import {
   MONTHS, daysInMonth, diffDays, formatLong, nextOccurrence, occursOn, parseKey,
   startOfToday, toKey, yearsSince,
 } from './src/dates';
 import { rescheduleAll } from './src/notifications';
-import { fetchOriginal, mergeEvents, syncWithGitHub } from './src/sync';
-import { deletePhoto, putPhoto } from './src/photoStore';
+import { fetchOriginal, mergeById, mergeEvents, syncWithGitHub } from './src/sync';
+import { discardPhotos, pickPhotos } from './src/photos';
+import { biometricsAvailable, hashPin, lockGuard, newSalt } from './src/lock';
+import { styles } from './src/styles';
+import DateField from './src/components/DateField';
+import IdeasScreen from './src/components/IdeasScreen';
+import LockScreen from './src/components/LockScreen';
+import { PinSetupModal } from './src/components/PinPad';
 
 const EMOJIS = ['❤️', '💍', '🎂', '🌹', '✈️', '🥂', '🏡', '🎶', '📸', '🌙', '🎉', '💌'];
 const ACCENTS = ['#E85D75', '#9B5DE5', '#F4845F', '#3FA7A0', '#4C6EF5', '#D6336C'];
@@ -27,35 +31,40 @@ const FEATURE_LABELS: Record<keyof Features, [string, string]> = {
     'Reminders',
     Platform.OS === 'web' ? 'Not available in the browser version (needs the phone app)' : 'Notifications before and on the day',
   ],
-  photosNotes: ['Photos & notes', 'Attach a memory or love note to a day'],
+  photosNotes: ['Photos & notes', 'Attach photos and a love note to a day'],
+  memories: ['On this day', 'Memories from this date in past years, on Home'],
+  ideas: ['Our list', 'Shared bucket list and date-night ideas'],
 };
 
-type Tab = 'home' | 'calendar' | 'settings';
+type Tab = 'home' | 'calendar' | 'ideas' | 'settings';
 
 const notify = (msg: string) => (Platform.OS === 'web' ? window.alert(msg) : Alert.alert(msg));
 
 export default function App() {
   const [events, setEvents] = useState<SpecialDay[]>([]);
+  const [ideas, setIdeas] = useState<Idea[]>([]);
+  const [locked, setLocked] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>('home');
   const [editing, setEditing] = useState<SpecialDay | null>(null);
   const [syncStatus, setSyncStatus] = useState('');
-  const latest = useRef({ events, settings });
-  latest.current = { events, settings };
+  const latest = useRef({ events, ideas, settings });
+  latest.current = { events, ideas, settings };
   const syncing = useRef(false);
   const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const syncNow = useCallback(async () => {
-    const { events: ev, settings: st } = latest.current;
+    const { events: ev, ideas: id, settings: st } = latest.current;
     if (!st.github.repo.trim() || !st.github.token.trim()) return;
     if (syncing.current) { again.current = true; return; }
     syncing.current = true;
     setSyncStatus('Syncing…');
     try {
-      const res = await syncWithGitHub(ev, { ...st, github: { repo: st.github.repo.trim(), token: st.github.token.trim() } });
+      const res = await syncWithGitHub(ev, id, { ...st, github: { repo: st.github.repo.trim(), token: st.github.token.trim() } });
       setEvents((cur) => mergeEvents(cur, res.events));
+      setIdeas((cur) => mergeById(cur, res.ideas));
       if (res.shared.sharedUpdatedAt > latest.current.settings.sharedUpdatedAt) {
         setSettings((s) => ({ ...s, ...res.shared }));
       }
@@ -75,9 +84,11 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      const [e, s] = await Promise.all([loadEvents(), loadSettings()]);
+      const [e, i, s] = await Promise.all([loadEvents(), loadIdeas(), loadSettings()]);
       setEvents(e);
+      setIdeas(i);
       setSettings(s);
+      setLocked(s.lock.enabled);
       setReady(true);
     })();
   }, []);
@@ -86,7 +97,11 @@ export default function App() {
   useEffect(() => {
     if (!ready) return;
     syncNow();
-    const sub = AppState.addEventListener('change', (st) => st === 'active' && syncNow());
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') syncNow();
+      // re-lock whenever the app goes to the background (but not while picking a photo / Face ID)
+      if (st === 'background' && latest.current.settings.lock.enabled && !lockGuard.suspended) setLocked(true);
+    });
     return () => sub.remove();
   }, [ready, syncNow]);
 
@@ -96,9 +111,10 @@ export default function App() {
   useEffect(() => {
     if (!ready) return;
     saveEvents(events);
+    saveIdeas(ideas);
     saveSettings(settings);
     rescheduleAll(visible, settings).catch(() => {});
-  }, [events, settings, ready, visible]);
+  }, [events, ideas, settings, ready, visible]);
 
   const accent = settings.accent;
 
@@ -111,7 +127,7 @@ export default function App() {
 
   const remove = useCallback((id: string) => {
     setEvents((cur) =>
-      cur.map((x) => (x.id === id ? { ...x, deleted: true, photoUri: undefined, updatedAt: Date.now() } : x)),
+      cur.map((x) => (x.id === id ? { ...x, deleted: true, photos: [], updatedAt: Date.now() } : x)),
     );
     setEditing(null);
     syncSoon();
@@ -126,8 +142,12 @@ export default function App() {
     repeatYearly: true,
     remind: true,
     remindDaysBefore: 1,
+    photos: [],
     updatedAt: Date.now(),
   });
+
+  const activeTab = tab === 'ideas' && !settings.features.ideas ? 'home' : tab;
+  const tabs = (['home', 'calendar', 'ideas', 'settings'] as Tab[]).filter((t) => t !== 'ideas' || settings.features.ideas);
 
   if (!ready) return <View style={{ flex: 1, backgroundColor: '#FFF7F8' }} />;
 
@@ -135,11 +155,14 @@ export default function App() {
     <SafeAreaView style={styles.root}>
       <StatusBar style="dark" />
       <View style={{ flex: 1 }}>
-        {tab === 'home' && (
+        {activeTab === 'home' && (
           <Home events={visible} settings={settings} onOpen={setEditing} onAdd={() => setEditing(newEvent(toKey(startOfToday())))} />
         )}
-        {tab === 'calendar' && (
+        {activeTab === 'calendar' && (
           <CalendarScreen events={visible} settings={settings} onOpen={setEditing} onAdd={(d) => setEditing(newEvent(d))} />
+        )}
+        {activeTab === 'ideas' && (
+          <IdeasScreen ideas={ideas} settings={settings} onChange={(next) => { setIdeas(next); syncSoon(); }} />
         )}
         {tab === 'settings' && (
           <SettingsScreen
@@ -153,10 +176,10 @@ export default function App() {
       </View>
 
       <View style={styles.tabBar}>
-        {(['home', 'calendar', 'settings'] as Tab[]).map((t) => (
+        {tabs.map((t) => (
           <Pressable key={t} style={styles.tabBtn} onPress={() => setTab(t)}>
-            <Text style={{ fontSize: 22 }}>{t === 'home' ? '💞' : t === 'calendar' ? '🗓️' : '⚙️'}</Text>
-            <Text style={[styles.tabLabel, tab === t && { color: accent, fontWeight: '700' }]}>
+            <Text style={{ fontSize: 22 }}>{t === 'home' ? '💞' : t === 'calendar' ? '🗓️' : t === 'ideas' ? '📝' : '⚙️'}</Text>
+            <Text style={[styles.tabLabel, activeTab === t && { color: accent, fontWeight: '700' }]}>
               {t[0].toUpperCase() + t.slice(1)}
             </Text>
           </Pressable>
@@ -173,6 +196,8 @@ export default function App() {
           onClose={() => setEditing(null)}
         />
       )}
+
+      {locked && settings.lock.enabled && <LockScreen settings={settings} onUnlock={() => setLocked(false)} />}
     </SafeAreaView>
   );
 }
@@ -193,6 +218,18 @@ function Home({ events, settings, onOpen, onAdd }: {
     [events, f.repeatYearly],
   );
   const hero = upcoming[0];
+  const memories = useMemo(
+    () =>
+      !f.memories
+        ? []
+        : events
+            .filter((ev) => {
+              const d = parseKey(ev.date);
+              return d.getMonth() === today.getMonth() && d.getDate() === today.getDate() && d.getFullYear() < today.getFullYear();
+            })
+            .sort((a, b) => a.date.localeCompare(b.date)),
+    [events, f.memories],
+  );
   const together = settings.togetherSince ? diffDays(parseKey(settings.togetherSince), today) : null;
   const names = [settings.yourName, settings.partnerName].filter(Boolean).join(' & ');
 
@@ -235,6 +272,28 @@ function Home({ events, settings, onOpen, onAdd }: {
         </LinearGradient>
       )}
 
+      {memories.length > 0 && (
+        <>
+          <Text style={styles.section}>On this day 💭</Text>
+          {memories.map((ev) => {
+            const yrs = today.getFullYear() - parseKey(ev.date).getFullYear();
+            const photo = f.photosNotes ? ev.photos.find((p) => p.uri)?.uri : undefined;
+            return (
+              <Pressable key={ev.id} style={styles.memCard} onPress={() => onOpen(ev)}>
+                {!!photo && <Image source={{ uri: photo }} style={styles.memPhoto} />}
+                <View style={styles.memBody}>
+                  <Text style={{ color: settings.accent, fontWeight: '700' }}>
+                    {yrs} year{yrs > 1 ? 's' : ''} ago today
+                  </Text>
+                  <Text style={styles.cardTitle}>{ev.emoji} {ev.title}</Text>
+                  {f.photosNotes && !!ev.note && <Text style={styles.note}>“{ev.note}”</Text>}
+                </View>
+              </Pressable>
+            );
+          })}
+        </>
+      )}
+
       <View style={styles.rowBetween}>
         <Text style={styles.section}>Coming up</Text>
         <Pressable onPress={onAdd} style={[styles.addBtn, { backgroundColor: settings.accent }]}>
@@ -255,8 +314,8 @@ function EventRow({ ev, next, settings, onPress }: { ev: SpecialDay; next: Date;
   const yrs = ev.repeatYearly && settings.features.repeatYearly ? yearsSince(ev, next) : 0;
   return (
     <Pressable style={styles.card} onPress={onPress}>
-      {settings.features.photosNotes && ev.photoUri ? (
-        <Image source={{ uri: ev.photoUri }} style={styles.thumb} />
+      {settings.features.photosNotes && ev.photos.find((p) => p.uri) ? (
+        <Image source={{ uri: ev.photos.find((p) => p.uri)!.uri }} style={styles.thumb} />
       ) : (
         <View style={[styles.thumb, { backgroundColor: '#FFE8EC', alignItems: 'center', justifyContent: 'center' }]}>
           <Text style={{ fontSize: 26 }}>{ev.emoji}</Text>
@@ -266,6 +325,7 @@ function EventRow({ ev, next, settings, onPress }: { ev: SpecialDay; next: Date;
         <Text style={styles.cardTitle}>{ev.title}</Text>
         <Text style={styles.muted}>
           {formatLong(next)}{yrs > 0 ? ` · ${yrs} yr${yrs > 1 ? 's' : ''}` : ''}
+          {settings.features.photosNotes && ev.photos.length > 1 ? ` · 📷 ${ev.photos.length}` : ''}
         </Text>
         {settings.features.photosNotes && !!ev.note && <Text numberOfLines={1} style={styles.note}>“{ev.note}”</Text>}
       </View>
@@ -303,7 +363,15 @@ function CalendarScreen({ events, settings, onOpen, onAdd }: {
     <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
       <View style={styles.rowBetween}>
         <Pressable onPress={() => shift(-1)} hitSlop={12}><Text style={styles.chev}>‹</Text></Pressable>
-        <Text style={styles.monthTitle}>{MONTHS[cursor.m]} {cursor.y}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text style={styles.monthTitle}>{MONTHS[cursor.m]} {cursor.y}</Text>
+          <DateField
+            iconOnly
+            accent={settings.accent}
+            value={selected}
+            onChange={(k) => { const d = parseKey(k); setSelected(k); setCursor({ y: d.getFullYear(), m: d.getMonth() }); }}
+          />
+        </View>
         <Pressable onPress={() => shift(1)} hitSlop={12}><Text style={styles.chev}>›</Text></Pressable>
       </View>
 
@@ -358,41 +426,44 @@ function EditorModal({ ev, isNew, settings, onSave, onDelete, onClose }: {
 }) {
   const f = settings.features;
   const [d, setD] = useState<SpecialDay>(ev);
-  const dt = parseKey(d.date);
+  const [added, setAdded] = useState<Photo[]>([]); // photos added during this edit (cleaned up if discarded)
+  const [adding, setAdding] = useState(false);
+  const [viewer, setViewer] = useState<{ index: number; uri?: string; loading: boolean; error?: string } | null>(null);
 
-  const setDate = (y: number, m: number, day: number) => {
-    const safe = Math.min(day, daysInMonth(y, m));
-    setD({ ...d, date: toKey(new Date(y, m, safe)) });
-  };
-
-  const [viewer, setViewer] = useState<{ uri?: string; loading: boolean; error?: string } | null>(null);
-
-  const pickPhoto = async () => {
-    // quality 1 + base64 = the file as it was taken, not recompressed
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, base64: true });
-    if (res.canceled) return;
-    const asset = res.assets[0];
-    // small preview for fast lists; the original is kept separately and uploaded untouched
-    const small = await ImageManipulator.manipulateAsync(asset.uri, [{ resize: { width: 1000 } }], {
-      compress: 0.8, format: ImageManipulator.SaveFormat.JPEG, base64: true,
-    });
-    if (asset.base64) await putPhoto(`${d.id}_orig`, `data:${asset.mimeType ?? 'image/jpeg'};base64,${asset.base64}`);
-    else await deletePhoto(`${d.id}_orig`);
-    setD({ ...d, photoUri: `data:image/jpeg;base64,${small.base64}`, photoRef: undefined, thumbRef: undefined });
-  };
-
-  const openOriginal = async () => {
-    setViewer({ loading: true });
+  const addPhotos = async () => {
+    setAdding(true);
     try {
-      const uri = await fetchOriginal(settings, d);
-      setViewer({ uri, loading: false });
+      const picked = await pickPhotos();
+      if (picked.length) {
+        setAdded((a) => [...a, ...picked]);
+        setD((cur) => ({ ...cur, photos: [...cur.photos, ...picked] }));
+      }
     } catch (e: any) {
-      setViewer({ loading: false, error: e?.message ?? 'Could not load the original' });
+      notify(`Could not add photos: ${e?.message ?? e}`);
+    } finally {
+      setAdding(false);
     }
   };
 
+  const removePhoto = (id: string) => setD((cur) => ({ ...cur, photos: cur.photos.filter((p) => p.id !== id) }));
+
+  const openOriginal = async (index: number) => {
+    const photo = d.photos[index];
+    if (!photo) return;
+    setViewer({ index, loading: true });
+    try {
+      const uri = await fetchOriginal(settings, photo);
+      setViewer({ index, uri, loading: false });
+    } catch (e: any) {
+      setViewer({ index, loading: false, error: e?.message ?? 'Could not load the original' });
+    }
+  };
+
+  const close = () => { discardPhotos(added, ev.photos); onClose(); };
+
   const save = () => {
     if (!d.title.trim()) return notify('Give this day a name 💕');
+    discardPhotos(added, d.photos);
     onSave({ ...d, title: d.title.trim() });
   };
 
@@ -408,11 +479,11 @@ function EditorModal({ ev, isNew, settings, onSave, onDelete, onClose }: {
   };
 
   return (
-    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
       <KeyboardAvoidingView style={{ flex: 1, backgroundColor: '#FFF7F8' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
           <View style={styles.rowBetween}>
-            <Pressable onPress={onClose}><Text style={styles.muted}>Cancel</Text></Pressable>
+            <Pressable onPress={close}><Text style={styles.muted}>Cancel</Text></Pressable>
             <Text style={styles.cardTitle}>{isNew ? 'New special day' : 'Edit'}</Text>
             <Pressable onPress={save}><Text style={{ color: settings.accent, fontWeight: '700' }}>Save</Text></Pressable>
           </View>
@@ -439,11 +510,7 @@ function EditorModal({ ev, isNew, settings, onSave, onDelete, onClose }: {
           </View>
 
           <Text style={styles.label}>Date</Text>
-          <View style={styles.rowBetween}>
-            <Stepper label={String(dt.getDate())} onMinus={() => setDate(dt.getFullYear(), dt.getMonth(), dt.getDate() === 1 ? daysInMonth(dt.getFullYear(), dt.getMonth()) : dt.getDate() - 1)} onPlus={() => setDate(dt.getFullYear(), dt.getMonth(), dt.getDate() >= daysInMonth(dt.getFullYear(), dt.getMonth()) ? 1 : dt.getDate() + 1)} />
-            <Stepper label={MONTHS[dt.getMonth()].slice(0, 3)} onMinus={() => setDate(dt.getFullYear(), (dt.getMonth() + 11) % 12, dt.getDate())} onPlus={() => setDate(dt.getFullYear(), (dt.getMonth() + 1) % 12, dt.getDate())} />
-            <Stepper label={String(dt.getFullYear())} onMinus={() => setDate(dt.getFullYear() - 1, dt.getMonth(), dt.getDate())} onPlus={() => setDate(dt.getFullYear() + 1, dt.getMonth(), dt.getDate())} />
-          </View>
+          <DateField value={d.date} accent={settings.accent} onChange={(k) => setD({ ...d, date: k })} />
 
           {f.repeatYearly && (
             <ToggleRow label="Repeats every year" value={d.repeatYearly} accent={settings.accent} onChange={(v) => setD({ ...d, repeatYearly: v })} />
@@ -475,22 +542,31 @@ function EditorModal({ ev, isNew, settings, onSave, onDelete, onClose }: {
                 value={d.note}
                 onChangeText={(t) => setD({ ...d, note: t })}
               />
-              <Text style={styles.label}>Photo</Text>
-              {d.photoUri ? (
-                <View>
-                  <Pressable onPress={openOriginal}>
-                    <Image source={{ uri: d.photoUri }} style={styles.photo} />
-                    <Text style={[styles.muted, { textAlign: 'center', marginTop: 6 }]}>Tap to view the original</Text>
-                  </Pressable>
-                  <Pressable onPress={() => { deletePhoto(`${d.id}_orig`); setD({ ...d, photoUri: undefined, photoRef: undefined, thumbRef: undefined }); }}>
-                    <Text style={[styles.muted, { textAlign: 'center', marginTop: 8 }]}>Remove photo</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                <Pressable onPress={pickPhoto} style={styles.photoBtn}>
-                  <Text style={{ color: settings.accent, fontWeight: '600' }}>📷 Add a photo</Text>
+
+              <Text style={styles.label}>Photos {d.photos.length > 0 ? `(${d.photos.length})` : ''}</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingTop: 8 }}>
+                {d.photos.map((p, i) => (
+                  <View key={p.id}>
+                    <Pressable onPress={() => openOriginal(i)}>
+                      {p.uri ? (
+                        <Image source={{ uri: p.uri }} style={styles.photoTile} />
+                      ) : (
+                        <View style={[styles.photoTile, { backgroundColor: '#FFE8EC', alignItems: 'center', justifyContent: 'center' }]}>
+                          <Text style={styles.muted}>Loading…</Text>
+                        </View>
+                      )}
+                    </Pressable>
+                    <Pressable onPress={() => removePhoto(p.id)} style={styles.photoX} hitSlop={8}>
+                      <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>✕</Text>
+                    </Pressable>
+                  </View>
+                ))}
+                <Pressable onPress={addPhotos} disabled={adding} style={styles.addTile}>
+                  <Text style={{ fontSize: 26 }}>{adding ? '⏳' : '📷'}</Text>
+                  <Text style={{ color: settings.accent, fontWeight: '600', fontSize: 12 }}>{adding ? 'Adding…' : 'Add photos'}</Text>
                 </Pressable>
-              )}
+              </ScrollView>
+              {d.photos.length > 0 && <Text style={[styles.muted, { marginTop: 8 }]}>Tap a photo to see the original.</Text>}
             </>
           )}
 
@@ -501,14 +577,30 @@ function EditorModal({ ev, isNew, settings, onSave, onDelete, onClose }: {
           )}
         </ScrollView>
       </KeyboardAvoidingView>
+
       {viewer && (
         <Modal animationType="fade" onRequestClose={() => setViewer(null)}>
-          <Pressable style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center' }} onPress={() => setViewer(null)}>
+          <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center' }}>
             {viewer.loading && <Text style={{ color: '#fff', textAlign: 'center' }}>Loading original…</Text>}
             {!!viewer.error && <Text style={{ color: '#fff', textAlign: 'center', padding: 20 }}>{viewer.error}</Text>}
             {!!viewer.uri && <Image source={{ uri: viewer.uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />}
-            <Text style={{ color: '#aaa', textAlign: 'center', position: 'absolute', bottom: 40, width: '100%' }}>Tap to close</Text>
-          </Pressable>
+            <Pressable onPress={() => setViewer(null)} style={{ position: 'absolute', top: 54, right: 20, padding: 10 }}>
+              <Text style={{ color: '#fff', fontSize: 22 }}>✕</Text>
+            </Pressable>
+            {d.photos.length > 1 && (
+              <>
+                <Text style={{ color: '#ccc', position: 'absolute', top: 62, left: 0, right: 0, textAlign: 'center' }}>
+                  {viewer.index + 1} / {d.photos.length}
+                </Text>
+                <Pressable onPress={() => openOriginal((viewer.index + d.photos.length - 1) % d.photos.length)} style={{ position: 'absolute', left: 0, top: '45%', padding: 20 }}>
+                  <Text style={{ color: '#fff', fontSize: 40 }}>‹</Text>
+                </Pressable>
+                <Pressable onPress={() => openOriginal((viewer.index + 1) % d.photos.length)} style={{ position: 'absolute', right: 0, top: '45%', padding: 20 }}>
+                  <Text style={{ color: '#fff', fontSize: 40 }}>›</Text>
+                </Pressable>
+              </>
+            )}
+          </View>
         </Modal>
       )}
     </Modal>
@@ -542,9 +634,16 @@ function ToggleRow({ label, value, onChange, accent, sub }: { label: string; val
 function SettingsScreen({ settings, onChange, onSharedChange, status, onSync }: {
   settings: Settings; onChange: (s: Settings) => void; onSharedChange: (s: Settings) => void; status: string; onSync: () => void;
 }) {
-  const st = parseKey(settings.togetherSince || toKey(startOfToday()));
-  const setSince = (y: number, m: number, d: number) =>
-    onSharedChange({ ...settings, togetherSince: toKey(new Date(y, m, Math.min(d, daysInMonth(y, m)))) });
+  const [pinSetup, setPinSetup] = useState(false);
+  const [bioOk, setBioOk] = useState(false);
+  useEffect(() => { biometricsAvailable().then(setBioOk); }, []);
+
+  const setPin = async (pin: string) => {
+    const salt = newSalt();
+    const hash = await hashPin(pin, salt);
+    onChange({ ...settings, lock: { enabled: true, salt, hash, biometrics: settings.lock.biometrics || bioOk } });
+    setPinSetup(false);
+  };
 
   return (
     <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
@@ -555,21 +654,17 @@ function SettingsScreen({ settings, onChange, onSharedChange, status, onSync }: 
       <TextInput style={[styles.input, { marginTop: 8 }]} placeholder="Their name" value={settings.partnerName} onChangeText={(t) => onSharedChange({ ...settings, partnerName: t })} />
 
       <Text style={styles.label}>Together since</Text>
+      <DateField
+        value={settings.togetherSince || toKey(startOfToday())}
+        accent={settings.accent}
+        onChange={(k) => onSharedChange({ ...settings, togetherSince: k })}
+      />
       {settings.togetherSince ? (
-        <>
-          <View style={styles.rowBetween}>
-            <Stepper label={String(st.getDate())} onMinus={() => setSince(st.getFullYear(), st.getMonth(), st.getDate() === 1 ? 31 : st.getDate() - 1)} onPlus={() => setSince(st.getFullYear(), st.getMonth(), st.getDate() >= daysInMonth(st.getFullYear(), st.getMonth()) ? 1 : st.getDate() + 1)} />
-            <Stepper label={MONTHS[st.getMonth()].slice(0, 3)} onMinus={() => setSince(st.getFullYear(), (st.getMonth() + 11) % 12, st.getDate())} onPlus={() => setSince(st.getFullYear(), (st.getMonth() + 1) % 12, st.getDate())} />
-            <Stepper label={String(st.getFullYear())} onMinus={() => setSince(st.getFullYear() - 1, st.getMonth(), st.getDate())} onPlus={() => setSince(st.getFullYear() + 1, st.getMonth(), st.getDate())} />
-          </View>
-          <Pressable onPress={() => onSharedChange({ ...settings, togetherSince: '' })}>
-            <Text style={[styles.muted, { marginTop: 8 }]}>Clear</Text>
-          </Pressable>
-        </>
-      ) : (
-        <Pressable onPress={() => onSharedChange({ ...settings, togetherSince: toKey(startOfToday()) })} style={styles.photoBtn}>
-          <Text style={{ color: settings.accent, fontWeight: '600' }}>Set the date</Text>
+        <Pressable onPress={() => onSharedChange({ ...settings, togetherSince: '' })}>
+          <Text style={[styles.muted, { marginTop: 8 }]}>Clear</Text>
         </Pressable>
+      ) : (
+        <Text style={[styles.muted, { marginTop: 8 }]}>Pick the date to show "days together" on Home.</Text>
       )}
 
       <Text style={styles.label}>Colour</Text>
@@ -591,6 +686,30 @@ function SettingsScreen({ settings, onChange, onSharedChange, status, onSync }: 
           onChange={(v) => onChange({ ...settings, features: { ...settings.features, [k]: v } })}
         />
       ))}
+
+      <Text style={styles.label}>Privacy lock</Text>
+      <ToggleRow
+        label="Lock the app"
+        sub={`Ask for a PIN${bioOk ? ' or Face ID / fingerprint' : ''} when opening. Applies to this device only.`}
+        value={settings.lock.enabled}
+        accent={settings.accent}
+        onChange={(v) => (v ? setPinSetup(true) : onChange({ ...settings, lock: { enabled: false, salt: '', hash: '', biometrics: false } }))}
+      />
+      {settings.lock.enabled && bioOk && (
+        <ToggleRow
+          label="Use Face ID / fingerprint"
+          value={settings.lock.biometrics}
+          accent={settings.accent}
+          onChange={(v) => onChange({ ...settings, lock: { ...settings.lock, biometrics: v } })}
+        />
+      )}
+      {settings.lock.enabled && (
+        <Pressable onPress={() => setPinSetup(true)}>
+          <Text style={[styles.muted, { marginTop: 10, color: settings.accent }]}>Change PIN</Text>
+        </Pressable>
+      )}
+      {pinSetup && <PinSetupModal accent={settings.accent} onDone={setPin} onCancel={() => setPinSetup(false)} />}
+
       <Text style={styles.label}>Sync with GitHub</Text>
       <Text style={styles.muted}>
         Use a private repo for your data. Create a fine-grained token limited to that repo with Contents: read and write.
@@ -624,45 +743,3 @@ function SettingsScreen({ settings, onChange, onSharedChange, status, onSync }: 
     </ScrollView>
   );
 }
-
-/* --------------------------------- STYLES --------------------------------- */
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#FFF7F8' },
-  title: { fontSize: 28, fontWeight: '800', color: '#2B2B2B', marginBottom: 12 },
-  section: { fontSize: 18, fontWeight: '700', color: '#2B2B2B' },
-  muted: { color: '#8A8A8A', fontSize: 13 },
-  note: { color: '#B0455A', fontStyle: 'italic', fontSize: 13, marginTop: 2 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 10 },
-  togetherPill: { alignSelf: 'flex-start', backgroundColor: '#FFE8EC', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, marginBottom: 16 },
-  hero: { borderRadius: 28, padding: 28, marginBottom: 20, minHeight: 220, justifyContent: 'center' },
-  heroTitle: { color: '#fff', fontSize: 22, fontWeight: '700', marginTop: 6 },
-  heroBig: { color: '#fff', fontSize: 72, fontWeight: '800', lineHeight: 80 },
-  heroSub: { color: '#fff', fontSize: 16, opacity: 0.9 },
-  heroDate: { color: '#fff', opacity: 0.85, marginTop: 8 },
-  addBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20 },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 18, padding: 12, marginTop: 10, shadowColor: '#E85D75', shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
-  cardTitle: { fontSize: 16, fontWeight: '600', color: '#2B2B2B' },
-  thumb: { width: 52, height: 52, borderRadius: 14 },
-  tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#EEDDE0', backgroundColor: '#fff', paddingBottom: 4 },
-  tabBtn: { flex: 1, alignItems: 'center', paddingVertical: 8 },
-  tabLabel: { fontSize: 11, color: '#8A8A8A', marginTop: 2 },
-  chev: { fontSize: 34, color: '#2B2B2B', paddingHorizontal: 10 },
-  monthTitle: { fontSize: 20, fontWeight: '700', color: '#2B2B2B' },
-  weekRow: { flexDirection: 'row' },
-  weekDay: { flex: 1, textAlign: 'center', color: '#8A8A8A', fontSize: 12, marginBottom: 4 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 },
-  cell: { width: `${100 / 7}%`, alignItems: 'center', paddingVertical: 3 },
-  dayCircle: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
-  dayText: { fontSize: 15, color: '#2B2B2B' },
-  label: { fontSize: 13, fontWeight: '700', color: '#8A8A8A', marginTop: 22, marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.5 },
-  input: { backgroundColor: '#fff', borderRadius: 14, padding: 14, fontSize: 16, borderWidth: 1, borderColor: '#F1DDE1' },
-  emojiWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  emojiBtn: { width: 46, height: 46, borderRadius: 14, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: 'transparent' },
-  swatch: { width: 40, height: 40, borderRadius: 20 },
-  stepper: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, paddingHorizontal: 6, borderWidth: 1, borderColor: '#F1DDE1' },
-  stepBtn: { fontSize: 22, paddingHorizontal: 10, paddingVertical: 6, color: '#E85D75' },
-  stepLabel: { minWidth: 56, textAlign: 'center', fontSize: 15, fontWeight: '600', color: '#2B2B2B' },
-  photo: { width: '100%', height: 200, borderRadius: 18 },
-  photoBtn: { backgroundColor: '#fff', borderRadius: 14, padding: 16, alignItems: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: '#E85D75' },
-});

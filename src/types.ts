@@ -1,17 +1,31 @@
+export type Photo = {
+  id: string;
+  uri?: string; // small preview (data URL), kept on this device only
+  ref?: string; // path of the ORIGINAL file in the GitHub data repo
+  thumbRef?: string; // path of the preview in the GitHub data repo
+};
+
 export type SpecialDay = {
   id: string;
   title: string;
   date: string; // YYYY-MM-DD
   emoji: string;
   note: string;
-  photoUri?: string;
+  photos: Photo[];
   repeatYearly: boolean;
   remind: boolean;
   remindDaysBefore: number;
   updatedAt: number; // ms epoch, used to merge edits from two phones
   deleted?: boolean; // tombstone so deletions sync too
-  photoRef?: string; // path of the ORIGINAL photo in the GitHub data repo
-  thumbRef?: string; // path of the small preview in the GitHub data repo
+};
+
+export type Idea = {
+  id: string;
+  text: string;
+  kind: 'bucket' | 'date';
+  done: boolean;
+  updatedAt: number;
+  deleted?: boolean;
 };
 
 export type Features = {
@@ -20,6 +34,8 @@ export type Features = {
   photosNotes: boolean;
   countdown: boolean;
   daysTogether: boolean;
+  memories: boolean;
+  ideas: boolean;
 };
 
 export type Settings = {
@@ -30,6 +46,7 @@ export type Settings = {
   accent: string;
   features: Features;
   github: { repo: string; token: string }; // stays on this device, never synced
+  lock: { enabled: boolean; salt: string; hash: string; biometrics: boolean }; // this device only
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -38,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   togetherSince: '',
   sharedUpdatedAt: 0,
   github: { repo: '', token: '' },
+  lock: { enabled: false, salt: '', hash: '', biometrics: false },
   accent: '#E85D75',
   features: {
     repeatYearly: true,
@@ -45,5 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
     photosNotes: true,
     countdown: true,
     daysTogether: true,
+    memories: true,
+    ideas: true,
   },
 };

@@ -19,13 +19,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm install --no-audit --no-fund
       - name: Serve from /<repo-name>
         run: |
           node -e "const fs=require('fs');const j=JSON.parse(fs.readFileSync('app.json'));j.expo.experiments={baseUrl:'/'+process.env.REPO};fs.writeFileSync('app.json',JSON.stringify(j,null,2))"
         env:
           REPO: ${{ github.event.repository.name }}
-      - run: npx expo export --platform web
+      - run: npm run build:web
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
