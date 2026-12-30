@@ -18,7 +18,7 @@ It runs as a website you can add to your home screen on iPhone and Android, and 
 | ⏳ **Countdown** | A big countdown to your next special day, plus "days together". |
 | 🔁 **Yearly repeat** | Anniversaries and birthdays come back every year and show how many years it has been. |
 | 🖼️ **Photo cards** | A collage card of the month's photos and of the whole year's photos, in the Calendar tab. |
-| ✨ **Recap images** | **Make a recap image** on the month and year photo cards creates a Story-size picture (1080×1920) to save or share: a polaroid scrapbook for a month, a heart mosaic for a year. It uses your own colour, names and "days together", and shows who added each day. Web version only for now. |
+| ✨ **Recap images** | **Make a recap image** on the month and year photo cards creates a Story-size picture (1080×1920) to save or share: a polaroid scrapbook for a month, a heart mosaic for a year. It uses your own colour, names and "days together", and shows who added each day. Web version only for now. Can be switched off in Settings. |
 | 👤 **Who added it** | Each day and list item shows who added it, using the name set in that person's Settings. |
 | 📷 **Multiple photos** | Several photos per day, kept at original quality. Tap a photo to see the original. |
 | 💌 **Notes** | A little memory or love note on each day. |

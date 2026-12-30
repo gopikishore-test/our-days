@@ -40,6 +40,7 @@ export type Features = {
   daysTogether: boolean;
   memories: boolean;
   ideas: boolean;
+  recap: boolean;
 };
 
 export type Settings = {
@@ -67,5 +68,6 @@ export const DEFAULT_SETTINGS: Settings = {
     daysTogether: true,
     memories: true,
     ideas: true,
+    recap: true,
   },
 };

@@ -39,6 +39,7 @@ const FEATURE_LABELS: Record<keyof Features, [string, string]> = {
   photosNotes: ['Photos & notes', 'Attach photos and a love note to a day'],
   memories: ['On this day', 'Memories from this date in past years, on Home'],
   ideas: ['Our list', 'Shared bucket list and to-do list'],
+  recap: ['Recap image / video', 'Make a shareable picture (and later a video) of a month or year'],
 };
 
 type Tab = 'home' | 'calendar' | 'ideas' | 'settings';
@@ -446,7 +447,7 @@ function CalendarScreen({ events, settings, onOpen, onAdd }: {
               items={photosForPeriod(events, `${cursor.y}-${String(cursor.m + 1).padStart(2, '0')}`)}
               accent={accent}
               onOpen={onOpen}
-              onRecap={() => setRecap(buildRecap('month', events, settings, cursor.y, cursor.m))}
+              onRecap={settings.features.recap ? () => setRecap(buildRecap('month', events, settings, cursor.y, cursor.m)) : undefined}
             />
           )}
         </>
@@ -489,7 +490,7 @@ function CalendarScreen({ events, settings, onOpen, onAdd }: {
               items={photosForPeriod(events, `${cursor.y}-`)}
               accent={accent}
               onOpen={onOpen}
-              onRecap={() => setRecap(buildRecap('year', events, settings, cursor.y, 0))}
+              onRecap={settings.features.recap ? () => setRecap(buildRecap('year', events, settings, cursor.y, 0)) : undefined}
             />
           )}
 
