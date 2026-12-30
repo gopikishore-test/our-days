@@ -8,7 +8,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { DEFAULT_SETTINGS, Features, Idea, Photo, Settings, SpecialDay } from './src/types';
 import { loadEvents, loadIdeas, loadSettings, saveEvents, saveIdeas, saveSettings } from './src/storage';
 import {
-  MONTHS, daysInMonth, diffDays, formatLong, nextOccurrence, occursOn, parseKey,
+  MONTHS, daysInMonth, diffDays, eventsInYear, formatLong, nextOccurrence, occursOn, parseKey,
   startOfToday, toKey, yearsSince,
 } from './src/dates';
 import { rescheduleAll } from './src/notifications';
@@ -16,6 +16,8 @@ import { fetchOriginal, mergeById, mergeEvents, syncWithGitHub } from './src/syn
 import { discardPhotos, pickPhotos } from './src/photos';
 import { biometricsAvailable, hashPin, lockGuard, newSalt } from './src/lock';
 import { styles } from './src/styles';
+import * as Clipboard from 'expo-clipboard';
+import { firstEmoji } from './src/emoji';
 import DateField from './src/components/DateField';
 import IdeasScreen from './src/components/IdeasScreen';
 import LockScreen from './src/components/LockScreen';
@@ -33,7 +35,7 @@ const FEATURE_LABELS: Record<keyof Features, [string, string]> = {
   ],
   photosNotes: ['Photos & notes', 'Attach photos and a love note to a day'],
   memories: ['On this day', 'Memories from this date in past years, on Home'],
-  ideas: ['Our list', 'Shared bucket list and date-night ideas'],
+  ideas: ['Our list', 'Shared bucket list and to-do list'],
 };
 
 type Tab = 'home' | 'calendar' | 'ideas' | 'settings';
@@ -329,7 +331,7 @@ function EventRow({ ev, next, settings, onPress }: { ev: SpecialDay; next: Date;
         </Text>
         {settings.features.photosNotes && !!ev.note && <Text numberOfLines={1} style={styles.note}>“{ev.note}”</Text>}
       </View>
-      <Text style={{ color: settings.accent, fontWeight: '700' }}>{n === 0 ? 'Today' : `${n}d`}</Text>
+      <Text style={{ color: settings.accent, fontWeight: '700' }}>{n === 0 ? 'Today' : n > 0 ? `${n}d` : ''}</Text>
     </Pressable>
   );
 }
@@ -340,80 +342,144 @@ function CalendarScreen({ events, settings, onOpen, onAdd }: {
   events: SpecialDay[]; settings: Settings; onOpen: (e: SpecialDay) => void; onAdd: (date: string) => void;
 }) {
   const today = startOfToday();
+  const accent = settings.accent;
+  const yearly = settings.features.repeatYearly;
+  const [mode, setMode] = useState<'month' | 'year'>('month');
   const [cursor, setCursor] = useState({ y: today.getFullYear(), m: today.getMonth() });
   const [selected, setSelected] = useState(toKey(today));
-  const yearly = settings.features.repeatYearly;
 
   const shift = (d: number) =>
     setCursor((c) => {
+      if (mode === 'year') return { ...c, y: c.y + d };
       const t = new Date(c.y, c.m + d, 1);
       return { y: t.getFullYear(), m: t.getMonth() };
     });
+  const goToday = () => { setCursor({ y: today.getFullYear(), m: today.getMonth() }); setSelected(toKey(today)); };
+  const jump = (k: string) => { const d = parseKey(k); setSelected(k); setCursor({ y: d.getFullYear(), m: d.getMonth() }); };
+
+  const onDay = (d: Date) => events.filter((e) => occursOn(e, d, yearly));
+  const yearItems = useMemo(() => eventsInYear(events, cursor.y, yearly), [events, cursor.y, yearly]);
+  const marked = useMemo(() => new Set(yearItems.map((x) => toKey(x.date))), [yearItems]);
 
   const first = new Date(cursor.y, cursor.m, 1).getDay();
   const total = daysInMonth(cursor.y, cursor.m);
   const cells: (number | null)[] = [...Array(first).fill(null), ...Array.from({ length: total }, (_, i) => i + 1)];
   while (cells.length % 7) cells.push(null);
-
-  const onDay = (d: Date) => events.filter((e) => occursOn(e, d, yearly));
   const selDay = parseKey(selected);
   const selEvents = onDay(selDay);
 
   return (
     <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+      <View style={[styles.rowBetween, { marginTop: 0 }]}>
+        <View style={[styles.segment, { flex: 1, marginBottom: 0, marginRight: 12 }]}>
+          {(['month', 'year'] as const).map((m) => (
+            <Pressable key={m} onPress={() => setMode(m)} style={[styles.segBtn, mode === m && { backgroundColor: '#fff' }]}>
+              <Text style={{ fontWeight: mode === m ? '700' : '500', color: mode === m ? accent : '#8A8A8A' }}>
+                {m === 'month' ? 'Month' : 'Year'}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <Pressable onPress={goToday} style={[styles.todayPill, { borderColor: accent }]}>
+          <Text style={{ color: accent, fontWeight: '700' }}>Today</Text>
+        </Pressable>
+      </View>
+
       <View style={styles.rowBetween}>
         <Pressable onPress={() => shift(-1)} hitSlop={12}><Text style={styles.chev}>‹</Text></Pressable>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Text style={styles.monthTitle}>{MONTHS[cursor.m]} {cursor.y}</Text>
-          <DateField
-            iconOnly
-            accent={settings.accent}
-            value={selected}
-            onChange={(k) => { const d = parseKey(k); setSelected(k); setCursor({ y: d.getFullYear(), m: d.getMonth() }); }}
-          />
-        </View>
+        {mode === 'month' ? (
+          <DateField accent={accent} value={selected} onChange={jump} label={`${MONTHS[cursor.m]} ${cursor.y} ▾`} />
+        ) : (
+          <Text style={styles.monthTitle}>{cursor.y}</Text>
+        )}
         <Pressable onPress={() => shift(1)} hitSlop={12}><Text style={styles.chev}>›</Text></Pressable>
       </View>
 
-      <View style={styles.weekRow}>
-        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
-          <Text key={i} style={styles.weekDay}>{d}</Text>
-        ))}
-      </View>
+      {mode === 'month' ? (
+        <>
+          <View style={styles.weekRow}>
+            {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+              <Text key={i} style={styles.weekDay}>{d}</Text>
+            ))}
+          </View>
 
-      <View style={styles.grid}>
-        {cells.map((d, i) => {
-          if (!d) return <View key={i} style={styles.cell} />;
-          const date = new Date(cursor.y, cursor.m, d);
-          const key = toKey(date);
-          const evs = onDay(date);
-          const isSel = key === selected;
-          const isToday = key === toKey(today);
-          return (
-            <Pressable key={i} style={styles.cell} onPress={() => setSelected(key)}>
-              <View style={[
-                styles.dayCircle,
-                isToday && { borderWidth: 1.5, borderColor: settings.accent },
-                isSel && { backgroundColor: settings.accent },
-              ]}>
-                <Text style={[styles.dayText, isSel && { color: '#fff', fontWeight: '700' }]}>{d}</Text>
-              </View>
-              <Text style={{ fontSize: 9, height: 12 }}>{evs.length ? evs[0].emoji : ''}</Text>
+          <View style={styles.grid}>
+            {cells.map((d, i) => {
+              if (!d) return <View key={i} style={styles.cell} />;
+              const date = new Date(cursor.y, cursor.m, d);
+              const key = toKey(date);
+              const evs = onDay(date);
+              const isSel = key === selected;
+              const isToday = key === toKey(today);
+              return (
+                <Pressable key={i} style={styles.cell} onPress={() => setSelected(key)}>
+                  <View style={[
+                    styles.dayCircle,
+                    isToday && { borderWidth: 1.5, borderColor: accent },
+                    isSel && { backgroundColor: accent },
+                  ]}>
+                    <Text style={[styles.dayText, isSel && { color: '#fff', fontWeight: '700' }]}>{d}</Text>
+                  </View>
+                  <Text style={{ fontSize: 9, height: 12 }}>{evs.length ? evs[0].emoji : ''}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.rowBetween}>
+            <Text style={styles.section}>{formatLong(selDay)}</Text>
+            <Pressable onPress={() => onAdd(selected)} style={[styles.addBtn, { backgroundColor: accent }]}>
+              <Text style={{ color: '#fff', fontWeight: '700' }}>+ Mark</Text>
             </Pressable>
-          );
-        })}
-      </View>
+          </View>
+          {selEvents.length === 0 && <Text style={styles.muted}>No special day here yet.</Text>}
+          {selEvents.map((ev) => (
+            <EventRow key={ev.id} ev={ev} next={selDay} settings={settings} onPress={() => onOpen(ev)} />
+          ))}
+        </>
+      ) : (
+        <>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 }}>
+            {MONTHS.map((name, m) => {
+              const f0 = new Date(cursor.y, m, 1).getDay();
+              const mc: (number | null)[] = [...Array(f0).fill(null), ...Array.from({ length: daysInMonth(cursor.y, m) }, (_, i) => i + 1)];
+              const isCurrent = cursor.y === today.getFullYear() && m === today.getMonth();
+              return (
+                <Pressable key={m} style={{ width: '33.333%', padding: 4 }} onPress={() => { setCursor({ y: cursor.y, m }); setMode('month'); }}>
+                  <View style={[styles.miniMonth, isCurrent && { borderColor: accent }]}>
+                    <Text style={[styles.miniTitle, { color: isCurrent ? accent : '#2B2B2B' }]}>{name.slice(0, 3)}</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                      {mc.map((d, i) => {
+                        const key = d ? toKey(new Date(cursor.y, m, d)) : '';
+                        const hit = !!d && marked.has(key);
+                        const isToday = key === toKey(today);
+                        return (
+                          <View key={i} style={styles.miniCell}>
+                            {d ? (
+                              <View style={[styles.miniDay, hit && { backgroundColor: accent }, isToday && !hit && { borderWidth: 1, borderColor: accent }]}>
+                                <Text style={[styles.miniDayText, hit && { color: '#fff', fontWeight: '800' }]}>{d}</Text>
+                              </View>
+                            ) : null}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
 
-      <View style={styles.rowBetween}>
-        <Text style={styles.section}>{formatLong(selDay)}</Text>
-        <Pressable onPress={() => onAdd(selected)} style={[styles.addBtn, { backgroundColor: settings.accent }]}>
-          <Text style={{ color: '#fff', fontWeight: '700' }}>+ Mark</Text>
-        </Pressable>
-      </View>
-      {selEvents.length === 0 && <Text style={styles.muted}>No special day here yet.</Text>}
-      {selEvents.map((ev) => (
-        <EventRow key={ev.id} ev={ev} next={selDay} settings={settings} onPress={() => onOpen(ev)} />
-      ))}
+          <View style={styles.rowBetween}>
+            <Text style={styles.section}>Special days in {cursor.y}</Text>
+            <Text style={styles.muted}>{yearItems.length}</Text>
+          </View>
+          {yearItems.length === 0 && <Text style={styles.muted}>Nothing marked this year yet.</Text>}
+          {yearItems.map(({ ev, date }) => (
+            <EventRow key={ev.id} ev={ev} next={date} settings={settings} onPress={() => onOpen(ev)} />
+          ))}
+        </>
+      )}
     </ScrollView>
   );
 }
@@ -428,6 +494,23 @@ function EditorModal({ ev, isNew, settings, onSave, onDelete, onClose }: {
   const [d, setD] = useState<SpecialDay>(ev);
   const [added, setAdded] = useState<Photo[]>([]); // photos added during this edit (cleaned up if discarded)
   const [adding, setAdding] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
+
+  const useEmoji = (text: string) => {
+    const e = firstEmoji(text);
+    if (!e) return false;
+    setD((cur) => ({ ...cur, emoji: e }));
+    setCustomOpen(false);
+    return true;
+  };
+  const pasteEmoji = async () => {
+    try {
+      const text = await Clipboard.getStringAsync();
+      if (!useEmoji(text)) notify('No emoji found on the clipboard. Copy an emoji first, then tap Paste.');
+    } catch {
+      notify('Could not read the clipboard. Type or paste into the box instead.');
+    }
+  };
   const [viewer, setViewer] = useState<{ index: number; uri?: string; loading: boolean; error?: string } | null>(null);
 
   const addPhotos = async () => {
@@ -498,7 +581,7 @@ function EditorModal({ ev, isNew, settings, onSave, onDelete, onClose }: {
 
           <Text style={styles.label}>Icon</Text>
           <View style={styles.emojiWrap}>
-            {EMOJIS.map((e) => (
+            {(EMOJIS.includes(d.emoji) ? EMOJIS : [d.emoji, ...EMOJIS]).map((e) => (
               <Pressable
                 key={e}
                 onPress={() => setD({ ...d, emoji: e })}
@@ -507,7 +590,29 @@ function EditorModal({ ev, isNew, settings, onSave, onDelete, onClose }: {
                 <Text style={{ fontSize: 22 }}>{e}</Text>
               </Pressable>
             ))}
+            <Pressable
+              onPress={() => setCustomOpen((o) => !o)}
+              style={[styles.emojiBtn, { borderStyle: 'dashed', borderColor: settings.accent }]}
+            >
+              <Text style={{ fontSize: 22, color: settings.accent }}>＋</Text>
+            </Pressable>
           </View>
+          {customOpen && (
+            <View style={styles.emojiPanel}>
+              <Text style={styles.muted}>Use any emoji: copy one, then paste it here, or type it with your emoji keyboard.</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                <TextInput
+                  style={[styles.input, { flex: 1, fontSize: 22, paddingVertical: 8 }]}
+                  placeholder="😀"
+                  autoFocus
+                  onChangeText={(t) => { if (t) useEmoji(t); }}
+                />
+                <Pressable onPress={pasteEmoji} style={[styles.addBtn, { backgroundColor: settings.accent, justifyContent: 'center' }]}>
+                  <Text style={{ color: '#fff', fontWeight: '700' }}>📋 Paste</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
 
           <Text style={styles.label}>Date</Text>
           <DateField value={d.date} accent={settings.accent} onChange={(k) => setD({ ...d, date: k })} />
@@ -648,6 +753,9 @@ function SettingsScreen({ settings, onChange, onSharedChange, status, onSync }: 
   return (
     <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>Make it yours</Text>
+      <Text style={styles.muted}>
+        Names, colour, features and your together date are the same on both phones. The sync token and the lock stay on this device.
+      </Text>
 
       <Text style={styles.label}>Names</Text>
       <TextInput style={styles.input} placeholder="Your name" value={settings.yourName} onChangeText={(t) => onSharedChange({ ...settings, yourName: t })} />
@@ -670,7 +778,7 @@ function SettingsScreen({ settings, onChange, onSharedChange, status, onSync }: 
       <Text style={styles.label}>Colour</Text>
       <View style={styles.emojiWrap}>
         {ACCENTS.map((c) => (
-          <Pressable key={c} onPress={() => onChange({ ...settings, accent: c })}
+          <Pressable key={c} onPress={() => onSharedChange({ ...settings, accent: c })}
             style={[styles.swatch, { backgroundColor: c }, settings.accent === c && { borderWidth: 3, borderColor: '#2B2B2B' }]} />
         ))}
       </View>
@@ -683,7 +791,7 @@ function SettingsScreen({ settings, onChange, onSharedChange, status, onSync }: 
           sub={FEATURE_LABELS[k][1]}
           value={settings.features[k]}
           accent={settings.accent}
-          onChange={(v) => onChange({ ...settings, features: { ...settings.features, [k]: v } })}
+          onChange={(v) => onSharedChange({ ...settings, features: { ...settings.features, [k]: v } })}
         />
       ))}
 

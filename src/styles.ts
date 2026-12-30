@@ -56,4 +56,11 @@ export const styles = StyleSheet.create({
   padRow: { flexDirection: 'row', gap: 18, marginBottom: 14 },
   padKey: { width: 74, height: 74, borderRadius: 37, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#F1DDE1' },
   padText: { fontSize: 28, fontWeight: '600', color: '#2B2B2B' },
+  todayPill: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1.5 },
+  miniMonth: { borderRadius: 12, padding: 6, backgroundColor: '#fff', borderWidth: 1.5, borderColor: 'transparent', minHeight: 112 },
+  miniTitle: { fontSize: 12, fontWeight: '800', marginBottom: 3 },
+  miniCell: { width: `${100 / 7}%`, alignItems: 'center', paddingVertical: 1 },
+  miniDay: { width: 13, height: 13, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  miniDayText: { fontSize: 7, color: '#555' },
+  emojiPanel: { marginTop: 10, backgroundColor: '#fff', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#F1DDE1' },
 });

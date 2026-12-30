@@ -51,3 +51,20 @@ export const formatLong = (d: Date) =>
 
 /** "3 years" style milestone for yearly events. */
 export const yearsSince = (ev: SpecialDay, on: Date) => on.getFullYear() - parseKey(ev.date).getFullYear();
+
+/** Every occurrence that lands in `year` (yearly events once per year, others only in their own year). */
+export function eventsInYear(events: SpecialDay[], year: number, yearlyEnabled: boolean) {
+  const out: { ev: SpecialDay; date: Date }[] = [];
+  for (const ev of events) {
+    const b = parseKey(ev.date);
+    if (ev.repeatYearly && yearlyEnabled) {
+      if (year >= b.getFullYear()) {
+        const day = b.getMonth() === 1 && b.getDate() === 29 ? Math.min(29, daysInMonth(year, 1)) : b.getDate();
+        out.push({ ev, date: new Date(year, b.getMonth(), day) });
+      }
+    } else if (b.getFullYear() === year) {
+      out.push({ ev, date: b });
+    }
+  }
+  return out.sort((a, b) => a.date.getTime() - b.date.getTime());
+}

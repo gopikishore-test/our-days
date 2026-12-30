@@ -1,6 +1,6 @@
 import { getPhoto, putPhoto } from './photoStore';
 import { normalizeEvent } from './photos';
-import { Idea, Photo, Settings, SpecialDay } from './types';
+import { Features, Idea, Photo, Settings, SpecialDay } from './types';
 
 const MIME_EXT: Record<string, string> = { 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/gif': 'gif' };
 const EXT_MIME: Record<string, string> = { png: 'image/png', webp: 'image/webp', heic: 'image/heic', gif: 'image/gif' };
@@ -13,7 +13,11 @@ const bytesToB64 = (buf: ArrayBuffer) => {
   return btoa(bin);
 };
 
-type Shared = { yourName: string; partnerName: string; togetherSince: string; sharedUpdatedAt: number };
+type Shared = {
+  yourName: string; partnerName: string; togetherSince: string;
+  accent: string; features: Features; // appearance + feature switches are the same on every device
+  sharedUpdatedAt: number;
+};
 type Remote = { version: 1; events: SpecialDay[]; ideas?: Idea[]; shared: Shared };
 
 const toB64 = (s: string) =>
@@ -100,6 +104,8 @@ export async function syncWithGitHub(
     yourName: settings.yourName,
     partnerName: settings.partnerName,
     togetherSince: settings.togetherSince,
+    accent: settings.accent,
+    features: settings.features,
     sharedUpdatedAt: settings.sharedUpdatedAt,
   };
 
@@ -110,7 +116,11 @@ export async function syncWithGitHub(
 
     const events = mergeEvents(localEvents, remoteEvents).map((e) => ({ ...e, photos: e.photos.map((p) => ({ ...p })) }));
     const ideas = mergeById(localIdeas, remote?.ideas ?? []);
-    const shared = remote && remote.shared.sharedUpdatedAt > localShared.sharedUpdatedAt ? remote.shared : localShared;
+    // older data files have no accent/features: fill the gaps from this device
+    const rs: Shared | null = remote?.shared
+      ? { ...localShared, ...remote.shared, features: { ...localShared.features, ...(remote.shared.features ?? {}) } }
+      : null;
+    const shared = rs && rs.sharedUpdatedAt > localShared.sharedUpdatedAt ? rs : localShared;
 
     for (const e of events) {
       if (e.deleted) continue;

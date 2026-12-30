@@ -14,16 +14,17 @@ It runs as a website you can add to your home screen on iPhone and Android, and 
 
 | | |
 |---|---|
-| 🗓️ **Calendar** | Month view with an icon on days that have something. Tap 📅 to jump to any date. |
+| 🗓️ **Calendar** | Month view and a whole-year view. Tap the month title to jump to any date, or **Today** to come back. |
 | ⏳ **Countdown** | A big countdown to your next special day, plus "days together". |
 | 🔁 **Yearly repeat** | Anniversaries and birthdays come back every year and show how many years it has been. |
 | 📷 **Multiple photos** | Several photos per day, kept at original quality. Tap a photo to see the original. |
 | 💌 **Notes** | A little memory or love note on each day. |
 | 💭 **On this day** | Memories from today's date in past years, shown on Home. |
-| 📝 **Our list** | A shared bucket list and date-night ideas, with a "Surprise us" button. |
+| 📝 **Our list** | A shared bucket list and to-do list, with a "Pick one for us" button. |
 | 🔔 **Reminders** | Notifications before and on the day (phone app only, not in the browser). |
 | 🔒 **Privacy lock** | A 4-digit PIN, plus Face ID or fingerprint in the phone app. |
-| ⚙️ **Switch features on and off** | Every feature above can be turned on or off in Settings. Turning one off only hides it, and your data is kept. |
+| ⚙️ **Switch features on and off** | Every feature above can be turned on or off in Settings. Turning one off only hides it, and your data is kept. Names, colour and feature switches are shared, so both phones look the same. |
+| 😀 **Any emoji** | Pick any emoji for a day: copy one and tap Paste, or type it. |
 | 🔄 **Sync** | Both phones read and write the same private GitHub repo. |
 
 ---
@@ -84,7 +85,7 @@ How conflicts are handled:
 - Reminders don't work in the browser version, because websites can't schedule local notifications. Use the Expo phone app for those.
 - Face ID and fingerprint unlock work only in the phone app, not the website.
 - Photos are limited to 10 per pick, and the first sync of many large photos can be slow.
-- Each phone keeps its own lock and sync settings.
+- The sync token and the lock stay on each device. Everything else in Settings is shared.
 
 ---
 
@@ -115,8 +116,10 @@ src/
   sync.ts                GitHub sync, merging and original-photo download
   notifications.ts       reminder scheduling (phone app)
   lock.ts                PIN hashing and Face ID helpers
+  emoji.ts               finds the emoji in pasted text
   styles.ts              shared styles
   components/
+    CalendarBadge.tsx    little calendar icon that shows the chosen date
     DateField.tsx        calendar date picker for phones
     DateField.web.tsx    calendar date picker for the browser
     IdeasScreen.tsx      bucket list and date nights

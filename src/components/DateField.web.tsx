@@ -2,14 +2,15 @@ import React, { createElement } from 'react';
 import { Text, View } from 'react-native';
 import { formatLong, parseKey } from '../dates';
 import { styles } from '../styles';
+import CalendarBadge from './CalendarBadge';
 
-type Props = { value: string; onChange: (key: string) => void; accent: string; iconOnly?: boolean };
+type Props = { value: string; onChange: (key: string) => void; accent: string; label?: string };
 
 /**
  * Web: a styled button with the browser's own calendar popup (an invisible <input type="date"> sits on top,
  * so tapping anywhere opens the native calendar on iPhone, Android and desktop).
  */
-export default function DateField({ value, onChange, iconOnly }: Props) {
+export default function DateField({ value, onChange, accent, label }: Props) {
   const input = createElement('input' as any, {
     type: 'date',
     value,
@@ -20,10 +21,17 @@ export default function DateField({ value, onChange, iconOnly }: Props) {
       opacity: 0, cursor: 'pointer', border: 0, padding: 0, margin: 0, fontSize: 16,
     },
   });
+  const date = parseKey(value);
   return (
-    <View style={[iconOnly ? { padding: 6 } : styles.dateBtn, { position: 'relative' }]}>
-      <Text style={{ fontSize: iconOnly ? 24 : 20 }}>📅</Text>
-      {!iconOnly && <Text style={styles.dateText}>{formatLong(parseKey(value))}</Text>}
+    <View style={[label ? undefined : styles.dateBtn, { position: 'relative' }]}>
+      {label ? (
+        <Text style={styles.monthTitle}>{label}</Text>
+      ) : (
+        <>
+          <CalendarBadge date={date} accent={accent} />
+          <Text style={styles.dateText}>{formatLong(date)}</Text>
+        </>
+      )}
       {input}
     </View>
   );

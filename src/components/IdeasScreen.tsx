@@ -41,7 +41,7 @@ export default function IdeasScreen({ ideas, settings, onChange }: Props) {
       <Text style={styles.title}>Our list ✨</Text>
 
       <View style={styles.segment}>
-        {([['bucket', '🌍 Bucket list'], ['date', '🍷 Date nights']] as const).map(([k, label]) => (
+        {([['bucket', '🌍 Bucket list'], ['date', '✅ Todo list']] as const).map(([k, label]) => (
           <Pressable key={k} onPress={() => { setKind(k); setPick(null); }} style={[styles.segBtn, kind === k && { backgroundColor: '#fff' }]}>
             <Text style={{ fontWeight: kind === k ? '700' : '500', color: kind === k ? accent : '#8A8A8A' }}>{label}</Text>
           </Pressable>
@@ -51,7 +51,7 @@ export default function IdeasScreen({ ideas, settings, onChange }: Props) {
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <TextInput
           style={[styles.input, { flex: 1 }]}
-          placeholder={kind === 'bucket' ? 'See the northern lights…' : 'Cook pasta together…'}
+          placeholder={kind === 'bucket' ? 'See the northern lights…' : 'Book the anniversary dinner…'}
           value={text}
           onChangeText={setText}
           onSubmitEditing={add}
@@ -64,7 +64,7 @@ export default function IdeasScreen({ ideas, settings, onChange }: Props) {
 
       {kind === 'date' && (
         <Pressable onPress={surprise} style={[styles.photoBtn, { marginTop: 12 }]}>
-          <Text style={{ color: accent, fontWeight: '700' }}>🎲 Surprise us</Text>
+          <Text style={{ color: accent, fontWeight: '700' }}>🎲 Pick one for us</Text>
         </Pressable>
       )}
       {pick && (
@@ -74,7 +74,7 @@ export default function IdeasScreen({ ideas, settings, onChange }: Props) {
         </View>
       )}
       {kind === 'date' && !pick && list.length > 0 && doneCount === list.length && (
-        <Text style={[styles.muted, { marginTop: 10 }]}>You've done them all! Add some new ones 💕</Text>
+        <Text style={[styles.muted, { marginTop: 10 }]}>Everything's done! Add something new 💕</Text>
       )}
 
       <Text style={[styles.muted, { marginTop: 16 }]}>
